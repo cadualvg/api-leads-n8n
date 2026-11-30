@@ -77,7 +77,7 @@ As duas primeiras respostas retornam o mesmo `eventId`. A primeira tem `duplicat
 
 ## Executar a versão pública
 
-Na Render, a API ( `Dockerfile` ) e o n8n ( `Dockerfile.n8n` ) rodam em dois serviços web. A API só aceita os dados fictícios dos dois cenários. Ela guarda o histórico em memória e o reinicia quando o contêiner é substituído. Eventos encerrados há mais de uma hora são removidos quando chega um novo envio.
+Na Render, a API (`Dockerfile`) e o n8n (`Dockerfile.n8n`) rodam em dois serviços web. A API só aceita os dados fictícios dos dois cenários. A imagem da API inclui um banco PostgreSQL vazio, inicializado durante o build para reduzir o pico de memória no startup. A demo guarda o histórico no disco efêmero, que a Render descarta ao substituir o contêiner. Eventos encerrados há mais de uma hora são removidos quando chega um novo envio.
 
 - Configure `N8N_WEBHOOK_TOKEN` nos dois serviços com o mesmo segredo aleatório de pelo menos 32 caracteres.
 - No serviço da API, aponte `N8N_READY_URL` para `/ready` e `N8N_WEBHOOK_URL` para `/webhook/lead-delivery-demo` no endereço HTTPS do serviço do n8n.

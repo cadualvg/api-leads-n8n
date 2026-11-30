@@ -9,3 +9,5 @@
 !n8n/lead-delivery.json
 !scripts/
 !scripts/start-container.mjs
+!scripts/n8n-gateway.mjs
+!scripts/seed-database.mjs
