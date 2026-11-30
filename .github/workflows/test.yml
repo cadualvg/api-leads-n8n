@@ -21,8 +21,39 @@ jobs:
       - run: npm test
       - run: docker build --tag leads-n8n-demo .
       - run: docker run -d --name leads-n8n-demo --memory 512m -p 127.0.0.1:3110:3100 leads-n8n-demo
-      - run: node scripts/check-deployment.mjs http://127.0.0.1:3110
+      - run: node scripts/check-deployment.mjs http://127.0.0.1:3110 simulated
       - if: failure()
         run: |
           docker inspect --format='{{json .State}}' leads-n8n-demo || true
           docker logs leads-n8n-demo || true
+  n8n:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: docker build --tag leads-api .
+      - run: docker build -f Dockerfile.n8n --tag leads-n8n-integration .
+      - run: |
+          export N8N_WEBHOOK_TOKEN="$(openssl rand -hex 32)"
+          docker network create leads-demo
+          docker run -d --name n8n-destino --memory 512m --network leads-demo \
+            -p 127.0.0.1:3120:3100 -e N8N_WEBHOOK_TOKEN leads-n8n-integration
+          docker run -d --name leads-api --memory 512m --network leads-demo -p 127.0.0.1:3110:3100 \
+            -e N8N_WEBHOOK_TOKEN -e N8N_READY_URL=http://n8n-destino:3100/ready \
+            -e N8N_WEBHOOK_URL=http://n8n-destino:3100/webhook/lead-delivery-demo leads-api
+      - run: |
+          curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:3120/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3120/ready)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3120/webhook/lead-delivery-demo)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3120/rest/settings)" = 404
+      - run: node scripts/check-deployment.mjs http://127.0.0.1:3110 n8n
+      - if: failure()
+        run: |
+          docker inspect --format='{{json .State}}' leads-api n8n-destino || true
+          docker logs leads-api || true
+          docker logs n8n-destino || true

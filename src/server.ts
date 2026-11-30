@@ -9,12 +9,18 @@ import { parseLead, validEventId } from './contracts.ts';
 import { startWorker } from './delivery.ts';
 import { createStore } from './store.ts';
 
-type Options = { port?: number; host?: string; dataDir?: string; webhookUrl?: string; retryDelayMs?: number; publicDemo?: boolean };
+type Options = {
+  port?: number; host?: string; dataDir?: string; webhookUrl?: string; readyUrl?: string;
+  webhookToken?: string; retryDelayMs?: number; publicDemo?: boolean;
+};
 
 const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
 
 export async function startDemo(options: Options = {}): Promise<{ origin: string; close(): Promise<void> }> {
-  const { port = 3100, host = '127.0.0.1', dataDir = '.data/postgres', webhookUrl, retryDelayMs = 2_500, publicDemo = false } = options;
+  const {
+    port = 3100, host = '127.0.0.1', dataDir = '.data/postgres', webhookUrl, readyUrl,
+    webhookToken, retryDelayMs = 2_500, publicDemo = false,
+  } = options;
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('PORT inválida.');
   if (!Number.isInteger(retryDelayMs) || retryDelayMs < 0 || retryDelayMs > 300_000) {
     throw new Error('RETRY_DELAY_MS deve estar entre 0 e 300000.');
@@ -23,6 +29,13 @@ export async function startDemo(options: Options = {}): Promise<{ origin: string
     const target = URL.parse(webhookUrl);
     if (!target || !['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
       throw new Error('N8N_WEBHOOK_URL deve ser uma URL HTTP ou HTTPS sem credenciais embutidas.');
+    }
+  }
+  if (readyUrl || webhookToken) {
+    const ready = readyUrl ? URL.parse(readyUrl) : null;
+    if (!ready || !webhookUrl || ready.origin !== new URL(webhookUrl).origin
+        || ready.username || ready.password || !webhookToken || webhookToken.length < 32) {
+      throw new Error('O destino remoto exige N8N_WEBHOOK_TOKEN e URLs HTTP(S) com a mesma origem e sem credenciais.');
     }
   }
 
@@ -40,7 +53,7 @@ export async function startDemo(options: Options = {}): Promise<{ origin: string
   app.use('/api', express.json({ limit: '16kb' }));
 
   app.get('/api/demo', (_req, res) => {
-    res.json({ mode: webhookUrl ? 'n8n' : 'simulated', retryDelayMs });
+    res.json({ mode: webhookUrl ? 'n8n' : 'simulated', retryDelayMs, remoteDestination: Boolean(readyUrl) });
   });
 
   let submissions = 0;
@@ -132,7 +145,7 @@ export async function startDemo(options: Options = {}): Promise<{ origin: string
   if (!address || typeof address === 'string') throw new Error('Endereço HTTP indisponível.');
   const ip = address.family === 'IPv6' ? `[${address.address}]` : address.address;
   const origin = `http://${ip}:${address.port}`;
-  const stopWorker = startWorker(store, retryDelayMs, webhookUrl);
+  const stopWorker = startWorker(store, retryDelayMs, { webhookUrl, readyUrl, webhookToken });
 
   let closing: Promise<void> | undefined;
   function close() {

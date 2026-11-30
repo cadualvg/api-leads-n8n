@@ -77,14 +77,15 @@ As duas primeiras respostas retornam o mesmo `eventId`. A primeira tem `duplicat
 
 ## Executar a versão pública
 
-O contêiner sobe a API e uma instância dedicada do n8n. A interface e a API são públicas, e o webhook do n8n escuta apenas no loopback do contêiner. A API só aceita os dados fictícios dos dois cenários. O histórico da versão pública usa PostgreSQL embarcado em memória e é reiniciado quando o contêiner é substituído. Eventos encerrados há mais de uma hora são removidos quando chega um novo envio.
+Na Render, a API ( `Dockerfile` ) e o n8n ( `Dockerfile.n8n` ) rodam em dois serviços web. A API só aceita os dados fictícios dos dois cenários. Ela guarda o histórico em memória e o reinicia quando o contêiner é substituído. Eventos encerrados há mais de uma hora são removidos quando chega um novo envio.
 
-```sh
-docker build -t leads-n8n-demo .
-docker run --rm -p 127.0.0.1:3100:3100 leads-n8n-demo
-```
+- Configure `N8N_WEBHOOK_TOKEN` nos dois serviços com o mesmo segredo aleatório de pelo menos 32 caracteres.
+- No serviço da API, aponte `N8N_READY_URL` para `/ready` e `N8N_WEBHOOK_URL` para `/webhook/lead-delivery-demo` no endereço HTTPS do serviço do n8n.
+- Use `/api/demo` como health check da API e `/health` como health check do serviço do n8n.
 
-Em outro terminal, rode `node scripts/check-deployment.mjs http://127.0.0.1:3100` para validar os dois cenários no contêiner.
+O serviço do n8n importa e publica o workflow durante a construção da imagem. O editor escuta só no loopback. Um servidor HTTP exige o token para encaminhar o webhook e consultar se o workflow está pronto. Enquanto o destino sai do repouso, a API mantém o evento na fila sem contar uma tentativa.
+
+O GitHub Actions sobe os dois contêineres com 512 MB cada e executa os dois cenários contra o webhook real com `node scripts/check-deployment.mjs http://127.0.0.1:3110 n8n`. Para rodar só o contêiner da API com o destino simulado, use `docker build -t leads-api .` e `docker run --rm -p 127.0.0.1:3100:3100 leads-api`.
 
 ## Como a entrega é registrada
 

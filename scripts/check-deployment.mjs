@@ -3,12 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const origin = new URL(process.argv[2]);
-const request = (path, options = {}) => fetch(new URL(path, origin), { signal: AbortSignal.timeout(8_000), ...options });
+const mode = process.argv[3] || 'n8n';
+assert.ok(['n8n', 'simulated'].includes(mode), 'Modo de teste desconhecido.');
+const request = (path, options = {}) => fetch(new URL(path, origin), { signal: AbortSignal.timeout(15_000), ...options });
 const startDeadline = Date.now() + 150_000;
+let remoteDestination = false;
 while (true) {
   const result = await request('/api/demo').catch(() => null);
   if (result?.ok) {
-    assert.equal((await result.json()).mode, 'n8n');
+    const config = await result.json();
+    assert.equal(config.mode, mode);
+    remoteDestination = config.remoteDestination === true;
     break;
   }
   if (Date.now() >= startDeadline) throw new Error('A demo não ficou disponível.');
@@ -44,7 +49,7 @@ async function checkScenario(simulateFailure) {
     assert.equal(rejected.status, 400);
     assert.equal((await rejected.json()).code, 'demo_fixture_only');
   }
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + (remoteDestination ? 300_000 : 15_000);
   while (Date.now() < deadline) {
     const response = await request(`/api/leads/${eventId}`);
     assert.equal(response.status, 200);

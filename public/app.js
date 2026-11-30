@@ -44,6 +44,7 @@ const timeFormat = new Intl.DateTimeFormat('pt-BR', {
 
 let running = false;
 let scenario = 'duplicate';
+let remoteDestination = false;
 const attemptRows = new Map();
 
 function selectScenario(next) {
@@ -187,6 +188,8 @@ function showProgress(event) {
 
   if (event.status === 'retrying' && event.nextAttemptAt) {
     updateText(elements.feedback, `Próxima tentativa às ${formatTime(event.nextAttemptAt)}.`, 'warning');
+  } else if (event.status === 'pending' && remoteDestination) {
+    updateText(elements.feedback, 'Aguardando o n8n. Se estiver em repouso, o destino pode levar alguns minutos para iniciar.');
   } else if (event.status !== 'failed' && event.status !== 'delivered') {
     updateText(elements.feedback, 'Acompanhando a entrega do evento.');
   }
@@ -194,13 +197,13 @@ function showProgress(event) {
 
 async function waitForDelivery(eventId) {
   const path = `/api/leads/${encodeURIComponent(eventId)}`;
-  const deadline = Date.now() + 50_000;
+  const deadline = Date.now() + (remoteDestination ? 300_000 : 50_000);
   while (Date.now() < deadline) {
     const result = await request(path);
     if (!result.ok) throw new Error(requestError(result));
     showProgress(result.data);
     if (['delivered', 'failed'].includes(result.data.status)) return result.data;
-    await new Promise(resolve => setTimeout(resolve, 380));
+    await new Promise(resolve => setTimeout(resolve, result.data.status === 'pending' && remoteDestination ? 1_000 : 380));
   }
   throw new Error('O acompanhamento expirou. O evento pode continuar na fila.');
 }
@@ -295,6 +298,7 @@ async function showMode() {
       throw new Error('Modo de entrega indisponível.');
     }
     if (result.data.mode === 'n8n') {
+      remoteDestination = result.data.remoteDestination === true;
       updateText(elements.mode, 'Destino n8n', 'positive');
       elements.routeDestination.textContent = 'n8n';
     }

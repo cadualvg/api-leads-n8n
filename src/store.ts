@@ -103,6 +103,15 @@ export function createStore(db: PGlite) {
       });
     },
 
+    async hasReadyDelivery() {
+      const { rows: [result] } = await db.query<{ ready: boolean }>(`
+        SELECT EXISTS (
+          SELECT 1 FROM leads WHERE status IN ('pending', 'retrying') AND next_attempt_at <= now()
+        ) AS ready
+      `);
+      return result.ready;
+    },
+
     async claim() {
       return db.transaction(async tx => {
         const { rows: [delivery] } = await tx.query<Delivery>(`

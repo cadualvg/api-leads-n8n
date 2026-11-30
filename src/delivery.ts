@@ -1,7 +1,7 @@
 import type { Delivery, DeliveryOutcome, LeadStore } from './store.ts';
 
 const pollIntervalMs = 200;
-const webhookTimeoutMs = 5_000;
+type Destination = { webhookUrl?: string; readyUrl?: string; webhookToken?: string };
 
 function outcomeFromStatus(status: number): DeliveryOutcome {
   return {
@@ -11,18 +11,20 @@ function outcomeFromStatus(status: number): DeliveryOutcome {
   };
 }
 
-async function sendDelivery(delivery: Delivery, webhookUrl?: string): Promise<DeliveryOutcome> {
+async function sendDelivery(delivery: Delivery, { webhookUrl, webhookToken }: Destination): Promise<DeliveryOutcome> {
   if (!webhookUrl) {
     const failFirst = delivery.simulateFailure && delivery.number === 1;
     return outcomeFromStatus(failFirst ? 503 : 200);
   }
 
   const { eventId, name, email, source, simulateFailure, number } = delivery;
-  const timeout = AbortSignal.timeout(webhookTimeoutMs);
+  const timeout = AbortSignal.timeout(webhookToken ? 22_000 : 5_000);
+  const headers = new Headers({ 'Content-Type': 'application/json', 'Idempotency-Key': eventId });
+  if (webhookToken) headers.set('Authorization', `Bearer ${webhookToken}`);
   try {
     const response = await fetch(webhookUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': eventId },
+      headers,
       body: JSON.stringify({ eventId, lead: { name, email, source }, attempt: number, simulateFailure }),
       redirect: 'manual',
       signal: timeout,
@@ -38,15 +40,39 @@ async function sendDelivery(delivery: Delivery, webhookUrl?: string): Promise<De
   }
 }
 
-export function startWorker(store: LeadStore, retryDelayMs: number, webhookUrl?: string) {
+export function startWorker(store: LeadStore, retryDelayMs: number, destination: Destination = {}) {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let active = Promise.resolve();
+  let checkAfter = 0;
+  let readyUntil = 0;
+
+  async function destinationReady() {
+    const { readyUrl, webhookToken } = destination;
+    if (!readyUrl || Date.now() < readyUntil) return true;
+    if (Date.now() < checkAfter || !await store.hasReadyDelivery()) return false;
+    try {
+      const response = await fetch(readyUrl, {
+        headers: { Authorization: `Bearer ${webhookToken}` },
+        signal: AbortSignal.timeout(20_000),
+        redirect: 'manual',
+      });
+      const ready = response.ok && (await response.json()).ok === true;
+      if (ready) readyUntil = Date.now() + 5_000;
+      else await response.body?.cancel().catch(() => {});
+      return ready;
+    } catch {
+      return false;
+    } finally {
+      checkAfter = Date.now() + 2_500;
+    }
+  }
 
   async function deliverOne() {
+    if (!await destinationReady()) return;
     const delivery = await store.claim();
     if (!delivery) return;
-    const outcome = await sendDelivery(delivery, webhookUrl);
+    const outcome = await sendDelivery(delivery, destination);
     await store.finish(delivery, outcome, retryDelayMs);
   }
 
