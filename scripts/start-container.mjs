@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -10,7 +11,10 @@ const n8nEnv = {
   N8N_HOST: '127.0.0.1',
   N8N_PORT: '5678',
   N8N_RUNNERS_BROKER_LISTEN_ADDRESS: '127.0.0.1',
-  N8N_RUNNERS_GRANT_TOKEN_TTL: '180',
+  // Webhook, Edit Fields e Respond to Webhook executam sem um runner de Code.
+  N8N_RUNNERS_MODE: 'external',
+  N8N_RUNNERS_AUTH_TOKEN: randomBytes(32).toString('hex'),
+  NODE_OPTIONS: '--max-old-space-size=256',
   N8N_DIAGNOSTICS_ENABLED: 'false',
   N8N_VERSION_NOTIFICATIONS_ENABLED: 'false',
   N8N_TEMPLATES_ENABLED: 'false',
@@ -63,8 +67,8 @@ async function ready() {
 try {
   if (process.argv.includes('--prepare')) {
     await configure(['import:workflow', '--input=n8n/lead-delivery.json']);
-  } else {
     await configure(['publish:workflow', '--id=leadDeliveryDemo01']);
+  } else {
     console.log('Iniciando o n8n de demonstração.');
     const n8n = run('n8n', ['start'], n8nEnv);
     await Promise.race([ready(), n8n.then(([code, signal]) => {
@@ -72,6 +76,7 @@ try {
     })]);
     const api = run('node', ['src/index.ts'], {
       ...process.env,
+      NODE_OPTIONS: '--max-old-space-size=96',
       HOST: '0.0.0.0',
       PORT: process.env.PORT || '3100',
       PUBLIC_DEMO: 'true',

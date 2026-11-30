@@ -20,7 +20,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: docker build --tag leads-n8n-demo .
-      - run: docker run -d --name leads-n8n-demo --memory 512m -p 127.0.0.1:3110:3100 leads-n8n-demo
+      - run: docker run -d --name leads-n8n-demo --memory 440m -p 127.0.0.1:3110:3100 leads-n8n-demo
       - run: node scripts/check-deployment.mjs http://127.0.0.1:3110
       - if: failure()
         run: docker logs leads-n8n-demo || true
