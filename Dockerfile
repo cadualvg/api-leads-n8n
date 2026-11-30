@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
-FROM ghcr.io/n8n-io/n8n:2.49.9
+FROM ghcr.io/n8n-io/n8n:2.23.4
 
 USER root
 RUN mkdir -p /home/node/leads-demo && chown node:node /home/node/leads-demo
