@@ -10,6 +10,7 @@ const n8nEnv = {
   N8N_HOST: '127.0.0.1',
   N8N_PORT: '5678',
   N8N_RUNNERS_BROKER_LISTEN_ADDRESS: '127.0.0.1',
+  N8N_RUNNERS_GRANT_TOKEN_TTL: '180',
   N8N_DIAGNOSTICS_ENABLED: 'false',
   N8N_VERSION_NOTIFICATIONS_ENABLED: 'false',
   N8N_TEMPLATES_ENABLED: 'false',
@@ -42,7 +43,7 @@ async function configure(args) {
 }
 
 async function ready() {
-  const deadline = Date.now() + 180_000;
+  const deadline = Date.now() + 300_000;
   let lastStatus = 'sem resposta';
   while (Date.now() < deadline) {
     try {
@@ -62,8 +63,8 @@ async function ready() {
 try {
   if (process.argv.includes('--prepare')) {
     await configure(['import:workflow', '--input=n8n/lead-delivery.json']);
-    await configure(['publish:workflow', '--id=leadDeliveryDemo01']);
   } else {
+    await configure(['publish:workflow', '--id=leadDeliveryDemo01']);
     console.log('Iniciando o n8n de demonstração.');
     const n8n = run('n8n', ['start'], n8nEnv);
     await Promise.race([ready(), n8n.then(([code, signal]) => {
