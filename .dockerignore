@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!src/
+!src/**
+!public/
+!public/**
+!n8n/
+!n8n/lead-delivery.json
+!scripts/
+!scripts/start-container.mjs

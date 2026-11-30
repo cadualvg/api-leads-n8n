@@ -1,0 +1,83 @@
+{
+  "id": "leadDeliveryDemo01",
+  "name": "Lead Demo · Destino simulado",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-delivery-demo",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "2a7f5d34-9f85-4bba-8e0c-f491d0431afa",
+      "name": "Receber tentativa",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "44165ee3-5561-4351-aee9-63a58970a628"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ (() => {\n  const body = $json.body || {};\n  const headers = $json.headers || {};\n  const lead = body.lead || {};\n  const valid =\n    typeof body.eventId === 'string' && body.eventId.length > 0 &&\n    headers['idempotency-key'] === body.eventId &&\n    Number.isSafeInteger(body.attempt) && body.attempt > 0 &&\n    typeof body.simulateFailure === 'boolean' &&\n    typeof lead.name === 'string' && lead.name.trim().length > 0 &&\n    typeof lead.email === 'string' && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(lead.email) &&\n    typeof lead.source === 'string' && lead.source.trim().length > 0;\n\n  if (!valid) {\n    return JSON.stringify({\n      httpStatus: 400,\n      response: { ok: false, error: 'invalid_request' }\n    });\n  }\n\n  const failsFirstAttempt = body.simulateFailure && body.attempt === 1;\n  return JSON.stringify({\n    httpStatus: failsFirstAttempt ? 503 : 200,\n    response: {\n      ok: !failsFirstAttempt,\n      eventId: body.eventId,\n      attempt: body.attempt,\n      ...(failsFirstAttempt ? { error: 'simulated_failure' } : {})\n    }\n  });\n})() }}",
+        "options": {}
+      },
+      "id": "0c46dd8e-0f33-42ce-952d-7ea261857938",
+      "name": "Validar e simular destino",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.response }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus }}"
+        }
+      },
+      "id": "f0db1b0b-91da-4a2c-abdc-0790a2172236",
+      "name": "Responder à API",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Receber tentativa": {
+      "main": [
+        [
+          {
+            "node": "Validar e simular destino",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar e simular destino": {
+      "main": [
+        [
+          {
+            "node": "Responder à API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

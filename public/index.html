@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Demonstração da API de leads com deduplicação e reenvio automático.">
+  <meta name="theme-color" content="#edf2e9">
+  <title>Entrega de leads | Demo da API</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="workspace">
+    <header class="intro">
+      <div class="intro-line">
+        <span class="project-name"><span class="project-mark" aria-hidden="true"></span>API de leads</span>
+        <span id="mode" class="pill" role="status">Verificando destino</span>
+      </div>
+      <h1>O que acontece com o lead?</h1>
+      <p>Escolha um cenário com dados fictícios e acompanhe o evento da API até o destino.</p>
+    </header>
+
+    <div class="demo-grid">
+      <section class="controls" aria-labelledby="scenario-title">
+        <h2 id="scenario-title">Escolha um cenário</h2>
+        <div class="scenarios" role="group" aria-label="Cenários da demonstração">
+          <button type="button" class="scenario" id="duplicate" aria-pressed="true" aria-labelledby="duplicate-title" aria-describedby="duplicate-description">
+            <span class="scenario-title" id="duplicate-title">Lead duplicado</span>
+            <span class="scenario-description" id="duplicate-description">O mesmo evento chega duas vezes.</span>
+          </button>
+          <button type="button" class="scenario" id="retry" aria-pressed="false" aria-labelledby="retry-title" aria-describedby="retry-description">
+            <span class="scenario-title" id="retry-title">Falha e reenvio</span>
+            <span class="scenario-description" id="retry-description">O destino responde HTTP 503.</span>
+          </button>
+        </div>
+
+        <form id="prediction">
+          <fieldset id="choices">
+            <legend id="question">Quantos eventos ficam gravados?</legend>
+            <p class="optional">Dê um palpite, se quiser.</p>
+            <div class="answers">
+              <label><input type="radio" name="guess" value="0"><span id="choice-a">Um evento</span></label>
+              <label><input type="radio" name="guess" value="1"><span id="choice-b">Dois eventos</span></label>
+            </div>
+          </fieldset>
+          <button type="submit" class="run-button" id="launch" disabled>Rodar cenário<span class="run-icon" aria-hidden="true"></span></button>
+        </form>
+      </section>
+
+      <section class="execution" aria-labelledby="execution-title">
+      <div class="execution-header">
+        <h2 id="execution-title">Percurso do evento</h2>
+        <span id="state" class="pill">Aguardando</span>
+      </div>
+      <div class="route" id="route" data-stage="idle" aria-hidden="true">
+        <div class="route-steps">
+          <div class="route-rail"><span class="route-progress"></span></div>
+          <div class="route-step"><i></i><span>API</span></div>
+          <div class="route-step"><i></i><span>Fila</span></div>
+          <div class="route-step"><i></i><span id="route-destination">Destino</span></div>
+        </div>
+      </div>
+      <div class="execution-message">
+        <p id="feedback" class="feedback" role="status">Rode um cenário para acompanhar a fila e as tentativas de entrega.</p>
+        <p id="prediction-result" class="prediction-result" role="status" hidden></p>
+      </div>
+
+      <div id="run" hidden>
+        <dl class="metadata">
+          <div><dt>Evento</dt><dd><code id="event-id"></code></dd></div>
+          <div><dt>Lead fictício</dt><dd id="lead-name"></dd></div>
+        </dl>
+        <div class="track-grid">
+          <section class="track" aria-labelledby="receipts-title">
+            <h3 id="receipts-title">Entrada na API</h3>
+            <p id="receipt-empty" class="track-empty">Aguardando resposta.</p>
+            <ol id="receipts" class="timeline" role="list"></ol>
+          </section>
+          <section class="track" aria-labelledby="attempts-title">
+            <h3 id="attempts-title">Tentativas de entrega</h3>
+            <p id="attempt-empty" class="track-empty">Aguardando processamento.</p>
+            <ol id="attempts" class="timeline" role="list"></ol>
+          </section>
+        </div>
+      </div>
+      </section>
+    </div>
+
+    <noscript><p>Ative o JavaScript para rodar os cenários da demo.</p></noscript>
+  </main>
+</body>
+</html>

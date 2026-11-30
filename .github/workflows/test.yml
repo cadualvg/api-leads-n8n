@@ -1,0 +1,26 @@
+name: Testes da demo
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: docker build --tag leads-n8n-demo .
+      - run: docker run -d --name leads-n8n-demo --memory 512m -p 127.0.0.1:3110:3100 leads-n8n-demo
+      - run: node scripts/check-deployment.mjs http://127.0.0.1:3110
+      - if: failure()
+        run: docker logs leads-n8n-demo || true

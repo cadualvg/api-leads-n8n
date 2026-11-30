@@ -1,0 +1,104 @@
+# API de leads com n8n
+
+Uma demo de portfólio em Node.js, TypeScript e Express. A API recebe leads por webhook, deduplica eventos no PostgreSQL embarcado com PGlite e registra cada tentativa de entrega ao n8n. Os cenários usam leads fictícios com e-mails `example.test`. O workflow responde às requisições de teste sem enviar mensagens ou gravar em sistemas externos.
+
+## Experimentar a demo
+
+Na pasta do projeto, com Node.js 24 instalado, execute:
+
+```sh
+npm ci
+npm start
+```
+
+Abra [a demo local](http://127.0.0.1:3100). Escolha um cenário, dê um palpite se quiser e clique em **Rodar cenário**. O painel mostra o percurso do evento e o histórico de entrega.
+
+| Cenário | Resultado esperado |
+| --- | --- |
+| **Lead duplicado** | A primeira requisição recebe `202`, a segunda recebe `200` com `duplicate: true`. O banco conserva um único evento, com uma tentativa bem-sucedida. |
+| **Falha e reenvio** | A primeira tentativa recebe `503`. A API agenda um reenvio automático e registra o `200` da segunda tentativa no mesmo histórico. |
+
+Por padrão, o painel indica **Simulado**. O servidor API e o banco funcionam localmente, e o próprio processo simula as respostas do destino. Para passar por um workflow do n8n, use a configuração abaixo.
+
+## Conectar ao n8n local
+
+O [workflow importável](n8n/lead-delivery.json) é compatível com n8n 2.23.4. Ele recebe `POST /webhook/lead-delivery-demo` e exige que o cabeçalho `Idempotency-Key` corresponda ao `eventId`. O export vem inativo e não contém credenciais.
+
+Em um terminal PowerShell, configure e inicie uma instância isolada do n8n. Os dados da instância ficam em `.runtime/n8n-user` dentro do projeto.
+
+```powershell
+$env:N8N_USER_FOLDER = Join-Path (Get-Location).Path '.runtime/n8n-user'
+$env:N8N_HOST = '127.0.0.1'
+$env:N8N_LISTEN_ADDRESS = '127.0.0.1'
+$env:N8N_PORT = '5679'
+$env:N8N_RUNNERS_BROKER_PORT = '5680'
+$env:N8N_DIAGNOSTICS_ENABLED = 'false'
+$env:N8N_VERSION_NOTIFICATIONS_ENABLED = 'false'
+npx --yes n8n@2.23.4 import:workflow --input=n8n/lead-delivery.json
+npx --yes n8n@2.23.4 publish:workflow --id=leadDeliveryDemo01
+npx --yes n8n@2.23.4 start
+```
+
+Em outro terminal PowerShell, na pasta do projeto, aponte a API para o webhook. Encerre a API anterior com `Ctrl+C` se ela já estiver rodando.
+
+```powershell
+$env:N8N_WEBHOOK_URL = 'http://127.0.0.1:5679/webhook/lead-delivery-demo'
+npm start
+```
+
+Abra a demo novamente e confira a indicação **Destino n8n** no painel. O arquivo [.env.example](.env.example) mostra as opções locais de porta, pasta do banco e intervalo de reenvio.
+
+Se preferir o n8n em contêiner, estes comandos usam a imagem oficial e publicam a porta apenas no loopback. Execute `docker exec` depois que `docker logs api-leads-n8n-demo` indicar que o editor está pronto.
+
+```powershell
+$workflows = (Resolve-Path 'n8n').Path
+docker run -d --rm --name api-leads-n8n-demo -p 127.0.0.1:5679:5678 `
+  --mount "type=bind,source=$workflows,target=/workflows,readonly" `
+  -v api_leads_n8n_demo:/home/node/.n8n `
+  -e N8N_DIAGNOSTICS_ENABLED=false docker.n8n.io/n8nio/n8n:2.23.4
+docker exec api-leads-n8n-demo n8n import:workflow --input=/workflows/lead-delivery.json
+docker exec api-leads-n8n-demo n8n publish:workflow --id=leadDeliveryDemo01
+```
+
+Use o mesmo `N8N_WEBHOOK_URL` no terminal da API. [Instalação do n8n em Docker](https://docs.n8n.io/hosting/installation/docker/)
+
+## Testar a API diretamente
+
+```powershell
+$url = 'http://127.0.0.1:3100/api/leads'
+$id = [guid]::NewGuid().ToString()
+$lead = @{ eventId = $id; name = 'Marina Demo'; email = 'marina@example.test'; source = 'landing-page-demo'; simulateFailure = $false } | ConvertTo-Json -Compress
+Invoke-RestMethod $url -Method Post -ContentType 'application/json' -Body $lead
+Invoke-RestMethod $url -Method Post -ContentType 'application/json' -Body $lead
+Invoke-RestMethod "$url/$id" | ConvertTo-Json -Depth 6
+```
+
+As duas primeiras respostas retornam o mesmo `eventId`. A primeira tem `duplicate: false` e a segunda tem `duplicate: true`. Para reproduzir a falha pela API, crie outro `eventId`, use `simulateFailure = $true` e consulte o histórico após alguns segundos.
+
+## Executar a versão pública
+
+O contêiner sobe a API e uma instância dedicada do n8n. A interface e a API são públicas, e o webhook do n8n escuta apenas no loopback do contêiner. A API só aceita os dados fictícios dos dois cenários. O histórico da versão pública usa PostgreSQL embarcado em memória e é reiniciado quando o contêiner é substituído. Eventos encerrados há mais de uma hora são removidos quando chega um novo envio.
+
+```sh
+docker build -t leads-n8n-demo .
+docker run --rm -p 127.0.0.1:3100:3100 leads-n8n-demo
+```
+
+Em outro terminal, rode `node scripts/check-deployment.mjs http://127.0.0.1:3100` para validar os dois cenários no contêiner.
+
+## Como a entrega é registrada
+
+O `eventId` é a chave primária. Um reenvio com os mesmos dados reaproveita o registro, e o mesmo ID com dados diferentes recebe `409`. A gravação do lead e o direito de entregá-lo pertencem ao mesmo registro, que também mantém a fila após reiniciar o processo.
+
+O processo em segundo plano reserva a próxima entrega e registra a tentativa em uma transação. Falhas transitórias têm até três tentativas, com 2,5 segundos de intervalo por padrão. O histórico registra o status HTTP e os horários, inclusive quando a conexão falha. Cada reenvio usa a mesma `Idempotency-Key`. Se um destino de produção gravar dados, ele precisa respeitar essa chave para evitar efeito duplicado quando uma resposta se perde.
+
+A API local usa uma instância do processo e persiste em `.data/postgres`. O cenário de falha é deliberado. O n8n desta demo apenas valida e devolve o resultado, sem escrever em um CRM.
+
+## Verificação
+
+```sh
+npm run typecheck
+npm test
+```
+
+Os testes cobrem entrada inválida, duplicidade concorrente, conflito, falha seguida de reenvio e persistência após reiniciar. Por padrão usam um receptor HTTP isolado. Para repetir os casos de entrega no n8n em execução, defina `$env:N8N_TEST_WEBHOOK_URL = 'http://127.0.0.1:5679/webhook/lead-delivery-demo'` antes de `npm test`.
