@@ -33,6 +33,7 @@ const shutdown = () => {
 };
 process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);
+let demo;
 
 function run(command, args, env) {
   const child = spawn(command, args, { env, stdio: 'inherit' });
@@ -74,16 +75,17 @@ try {
     await Promise.race([ready(), n8n.then(([code, signal]) => {
       throw new Error(`O n8n encerrou durante a inicialização (${signal || code}).`);
     })]);
-    const api = run('node', ['src/index.ts'], {
-      ...process.env,
-      NODE_OPTIONS: '--max-old-space-size=96',
-      HOST: '0.0.0.0',
-      PORT: process.env.PORT || '3100',
-      PUBLIC_DEMO: 'true',
-      DATA_DIR: process.env.DATA_DIR || 'memory://',
-      N8N_WEBHOOK_URL: webhookUrl,
+    console.log('Webhook ativo. Iniciando a API de leads.');
+    const { startDemo } = await import('../src/server.ts');
+    demo = await startDemo({
+      host: '0.0.0.0',
+      port: Number(process.env.PORT || 3100),
+      publicDemo: true,
+      dataDir: process.env.DATA_DIR || 'memory://',
+      webhookUrl,
     });
-    const [code, signal] = await Promise.race([n8n, api]);
+    console.log(`API de leads disponível em ${demo.origin}`);
+    const [code, signal] = await n8n;
     process.exitCode = signal === 'SIGTERM' ? 0 : code || 1;
   }
 } catch (error) {
@@ -91,4 +93,5 @@ try {
   process.exitCode = 1;
 } finally {
   shutdown();
+  await demo?.close();
 }

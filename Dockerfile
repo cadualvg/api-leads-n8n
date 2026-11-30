@@ -18,4 +18,4 @@ COPY --chown=node:node scripts/start-container.mjs ./scripts/start-container.mjs
 RUN node scripts/start-container.mjs --prepare
 
 EXPOSE 3100
-ENTRYPOINT ["tini", "--", "node", "scripts/start-container.mjs"]
+ENTRYPOINT ["tini", "--", "node", "--max-old-space-size=96", "scripts/start-container.mjs"]
