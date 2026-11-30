@@ -15,6 +15,7 @@ COPY --chown=node:node src ./src
 COPY --chown=node:node public ./public
 COPY --chown=node:node n8n/lead-delivery.json ./n8n/lead-delivery.json
 COPY --chown=node:node scripts/start-container.mjs ./scripts/start-container.mjs
+RUN node scripts/start-container.mjs --prepare
 
 EXPOSE 3100
 ENTRYPOINT ["tini", "--", "node", "scripts/start-container.mjs"]

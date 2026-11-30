@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { rm } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const webhookUrl = 'http://127.0.0.1:5678/webhook/lead-delivery-demo';
@@ -21,7 +22,11 @@ const n8nEnv = {
 };
 
 const children = new Set();
-const shutdown = () => { for (const child of children) child.kill('SIGTERM'); };
+const startup = new AbortController();
+const shutdown = () => {
+  startup.abort();
+  for (const child of children) child.kill('SIGTERM');
+};
 process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);
 
@@ -38,32 +43,44 @@ async function configure(args) {
 }
 
 async function ready() {
-  for (let attempt = 0; attempt < 45; attempt++) {
+  const deadline = Date.now() + 180_000;
+  while (Date.now() < deadline) {
     try {
-      const response = await fetch(webhookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(1_000) });
+      const response = await fetch(webhookUrl, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        signal: AbortSignal.any([startup.signal, AbortSignal.timeout(6_000)]),
+      });
       const result = await response.json();
       if (response.status === 400 && result.error === 'invalid_request') return;
     } catch { /* O webhook ainda está iniciando. */ }
-    await wait(1_000);
+    await wait(2_000, undefined, { signal: startup.signal });
   }
   throw new Error('O webhook de demonstração não ficou disponível.');
 }
 
 try {
-  await configure(['import:workflow', '--input=n8n/lead-delivery.json']);
-  await configure(['publish:workflow', '--id=leadDeliveryDemo01']);
-  const n8n = run('n8n', ['start'], n8nEnv);
-  await Promise.race([ready(), n8n.then(() => { throw new Error('O n8n encerrou durante a inicialização.'); })]);
-  const api = run('node', ['src/index.ts'], {
-    ...process.env,
-    HOST: '0.0.0.0',
-    PORT: process.env.PORT || '3100',
-    PUBLIC_DEMO: 'true',
-    DATA_DIR: process.env.DATA_DIR || 'memory://',
-    N8N_WEBHOOK_URL: webhookUrl,
-  });
-  const [code, signal] = await Promise.race([n8n, api]);
-  process.exitCode = signal === 'SIGTERM' ? 0 : code || 1;
+  if (process.argv.includes('--prepare')) {
+    await configure(['import:workflow', '--input=n8n/lead-delivery.json']);
+    await configure(['publish:workflow', '--id=leadDeliveryDemo01']);
+    // O banco inicial tem só o workflow fictício. O n8n cria uma nova chave em cada instância.
+    await rm(`${n8nEnv.N8N_USER_FOLDER}/.n8n/config`, { force: true });
+  } else {
+    console.log('Iniciando o n8n de demonstração.');
+    const n8n = run('n8n', ['start'], n8nEnv);
+    await Promise.race([ready(), n8n.then(([code, signal]) => {
+      throw new Error(`O n8n encerrou durante a inicialização (${signal || code}).`);
+    })]);
+    const api = run('node', ['src/index.ts'], {
+      ...process.env,
+      HOST: '0.0.0.0',
+      PORT: process.env.PORT || '3100',
+      PUBLIC_DEMO: 'true',
+      DATA_DIR: process.env.DATA_DIR || 'memory://',
+      N8N_WEBHOOK_URL: webhookUrl,
+    });
+    const [code, signal] = await Promise.race([n8n, api]);
+    process.exitCode = signal === 'SIGTERM' ? 0 : code || 1;
+  }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
