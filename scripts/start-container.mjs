@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { rm } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const webhookUrl = 'http://127.0.0.1:5678/webhook/lead-delivery-demo';
@@ -44,6 +43,7 @@ async function configure(args) {
 
 async function ready() {
   const deadline = Date.now() + 180_000;
+  let lastStatus = 'sem resposta';
   while (Date.now() < deadline) {
     try {
       const response = await fetch(webhookUrl, {
@@ -51,19 +51,18 @@ async function ready() {
         signal: AbortSignal.any([startup.signal, AbortSignal.timeout(6_000)]),
       });
       const result = await response.json();
+      lastStatus = `HTTP ${response.status}`;
       if (response.status === 400 && result.error === 'invalid_request') return;
     } catch { /* O webhook ainda está iniciando. */ }
     await wait(2_000, undefined, { signal: startup.signal });
   }
-  throw new Error('O webhook de demonstração não ficou disponível.');
+  throw new Error(`O webhook de demonstração não ficou disponível (${lastStatus}).`);
 }
 
 try {
   if (process.argv.includes('--prepare')) {
     await configure(['import:workflow', '--input=n8n/lead-delivery.json']);
     await configure(['publish:workflow', '--id=leadDeliveryDemo01']);
-    // O banco inicial tem só o workflow fictício. O n8n cria uma nova chave em cada instância.
-    await rm(`${n8nEnv.N8N_USER_FOLDER}/.n8n/config`, { force: true });
   } else {
     console.log('Iniciando o n8n de demonstração.');
     const n8n = run('n8n', ['start'], n8nEnv);
