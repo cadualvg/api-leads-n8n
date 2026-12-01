@@ -1,8 +1,21 @@
 # API de leads com n8n
 
+**[Testar a demo pública ↗](https://api-leads-n8n.onrender.com/)** · [Ver testes no GitHub Actions](https://github.com/cadualvg/api-leads-n8n/actions/workflows/test.yml)
+
 Uma demo de portfólio em Node.js, TypeScript e Express. A API recebe leads por webhook, deduplica eventos no PostgreSQL embarcado com PGlite e registra cada tentativa de entrega ao n8n. Os cenários usam leads fictícios com e-mails `example.test`. O workflow responde às requisições de teste sem enviar mensagens ou gravar em sistemas externos.
 
+**Fluxo de entrega** `API → fila no PostgreSQL → worker de entrega → n8n`
+
 ## Experimentar a demo
+
+Escolha um cenário e clique em **Rodar cenário**. O painel mostra o percurso do evento e o histórico de entrega.
+
+| Cenário | Resultado esperado |
+| --- | --- |
+| **Lead duplicado** | A primeira requisição recebe `202`, a segunda recebe `200` com `duplicate: true`. O banco conserva um único evento, com uma tentativa bem-sucedida. |
+| **Falha e reenvio** | A primeira tentativa recebe `503`. A API agenda um reenvio automático e registra o `200` da segunda tentativa no mesmo histórico. |
+
+## Rodar localmente
 
 Na pasta do projeto, com Node.js 24 instalado, execute:
 
@@ -11,12 +24,7 @@ npm ci
 npm start
 ```
 
-Abra [a demo local](http://127.0.0.1:3100). Escolha um cenário, dê um palpite se quiser e clique em **Rodar cenário**. O painel mostra o percurso do evento e o histórico de entrega.
-
-| Cenário | Resultado esperado |
-| --- | --- |
-| **Lead duplicado** | A primeira requisição recebe `202`, a segunda recebe `200` com `duplicate: true`. O banco conserva um único evento, com uma tentativa bem-sucedida. |
-| **Falha e reenvio** | A primeira tentativa recebe `503`. A API agenda um reenvio automático e registra o `200` da segunda tentativa no mesmo histórico. |
+Abra [a demo local](http://127.0.0.1:3100).
 
 Por padrão, o painel indica **Simulado**. O servidor API e o banco funcionam localmente, e o próprio processo simula as respostas do destino. Para passar por um workflow do n8n, use a configuração abaixo.
 
