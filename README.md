@@ -15,6 +15,12 @@ Escolha um cenário e clique em **Rodar cenário**. O painel mostra o percurso d
 | **Lead duplicado** | A primeira requisição recebe `202`, a segunda recebe `200` com `duplicate: true`. O banco conserva um único evento, com uma tentativa bem-sucedida. |
 | **Falha e reenvio** | A primeira tentativa recebe `503`. A API agenda um reenvio automático e registra o `200` da segunda tentativa no mesmo histórico. |
 
+## Decisões técnicas
+
+- **Um evento por ID, mesmo com requisições simultâneas.** O PostgreSQL insere o evento uma única vez. Se o mesmo ID chegar novamente, a API compara os dados e retorna `200` para uma repetição ou `409` para um conflito. [Gravação e deduplicação](https://github.com/cadualvg/api-leads-n8n/blob/4419a47c6e332d9ce0f7a2e0c9c650879565ce10/src/store.ts#L69-L87) · [Respostas da API](https://github.com/cadualvg/api-leads-n8n/blob/4419a47c6e332d9ce0f7a2e0c9c650879565ce10/src/server.ts#L92-L99) · [Teste de concorrência e conflito](https://github.com/cadualvg/api-leads-n8n/blob/4419a47c6e332d9ce0f7a2e0c9c650879565ce10/test/demo.test.ts#L98-L109)
+- **Reenvio com histórico por evento.** O worker reserva a entrega e registra a tentativa em uma transação. Se a falha for transitória, a entrega inicial e os reenvios somam até três tentativas, com 2,5 segundos de intervalo por padrão. Cada envio ao webhook usa o mesmo `eventId` no cabeçalho `Idempotency-Key`. Um destino que grava dados precisa usar essa chave para evitar gravar o mesmo evento duas vezes. [Reserva e registro das tentativas](https://github.com/cadualvg/api-leads-n8n/blob/4419a47c6e332d9ce0f7a2e0c9c650879565ce10/src/store.ts#L115-L150) · [Envio ao webhook](https://github.com/cadualvg/api-leads-n8n/blob/4419a47c6e332d9ce0f7a2e0c9c650879565ce10/src/delivery.ts#L20-L39) · [Teste do reenvio e da chave repetida](https://github.com/cadualvg/api-leads-n8n/blob/4419a47c6e332d9ce0f7a2e0c9c650879565ce10/test/demo.test.ts#L111-L123)
+- **Histórico durável no ambiente local.** Ao reabrir o mesmo diretório do banco, a API consegue identificar eventos já recebidos e consultar suas tentativas. [Consulta do histórico](https://github.com/cadualvg/api-leads-n8n/blob/4419a47c6e332d9ce0f7a2e0c9c650879565ce10/src/store.ts#L89-L103) · [Teste de persistência após reiniciar](https://github.com/cadualvg/api-leads-n8n/blob/4419a47c6e332d9ce0f7a2e0c9c650879565ce10/test/demo.test.ts#L125-L148)
+
 ## Rodar localmente
 
 Na pasta do projeto, com Node.js 24 instalado, execute:
@@ -24,7 +30,7 @@ npm ci
 npm start
 ```
 
-Abra [a demo local](http://127.0.0.1:3100).
+Abra [a demo local](http://127.0.0.1:3100). A API local usa uma instância do processo e persiste em `.data/postgres`.
 
 Por padrão, o painel indica **Simulado**. O servidor API e o banco funcionam localmente, e o próprio processo simula as respostas do destino. Para passar por um workflow do n8n, use a configuração abaixo.
 
@@ -94,14 +100,6 @@ Na Render, a API (`Dockerfile`) e o n8n (`Dockerfile.n8n`) rodam em dois serviç
 O serviço do n8n importa e publica o workflow durante a construção da imagem. O editor escuta só no loopback. Um servidor HTTP exige o token para encaminhar o webhook e consultar se o workflow está pronto. Enquanto o destino sai do repouso, a API mantém o evento na fila sem contar uma tentativa.
 
 O GitHub Actions sobe os dois contêineres com 512 MB cada e executa os dois cenários contra o webhook real com `node scripts/check-deployment.mjs http://127.0.0.1:3110 n8n`. Para rodar só o contêiner da API com o destino simulado, use `docker build -t leads-api .` e `docker run --rm -p 127.0.0.1:3100:3100 leads-api`.
-
-## Como a entrega é registrada
-
-O `eventId` é a chave primária. Um reenvio com os mesmos dados reaproveita o registro, e o mesmo ID com dados diferentes recebe `409`. A gravação do lead e o direito de entregá-lo pertencem ao mesmo registro, que também mantém a fila após reiniciar o processo.
-
-O processo em segundo plano reserva a próxima entrega e registra a tentativa em uma transação. Falhas transitórias têm até três tentativas, com 2,5 segundos de intervalo por padrão. O histórico registra o status HTTP e os horários, inclusive quando a conexão falha. Cada reenvio usa a mesma `Idempotency-Key`. Se um destino de produção gravar dados, ele precisa respeitar essa chave para evitar efeito duplicado quando uma resposta se perde.
-
-A API local usa uma instância do processo e persiste em `.data/postgres`. O cenário de falha é deliberado. O n8n desta demo apenas valida e devolve o resultado, sem escrever em um CRM.
 
 ## Verificação
 
